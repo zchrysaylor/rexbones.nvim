@@ -60,7 +60,7 @@ vim.cmd.colorscheme 'petrolbones'
 require('rexbones').setup { auto_sync = true }
 ```
 
-This checks Rex's local preferences asynchronously on startup and `FocusGained` (no background polling) and follows macOS light/dark appearance when Rex is set to Auto. Manually switching to another colorscheme stops tracking; run `:RexbonesSync` (or `require('rexbones').sync()`) to sync once, or call `setup { auto_sync = true }` to resume. Note that tracking reads Rex's internal `com.superlogical.rex` preference keys, which are undocumented and may change in future Rex versions.
+This checks Rex's local preferences asynchronously on startup, `FocusGained`, and event-driven preference file changes in `~/Library/Preferences` (no background polling), and follows macOS light/dark appearance when Rex is set to Auto (including when `Workspace.appearance` is unset). Manually switching to another colorscheme stops tracking; run `:RexbonesSync` (or `require('rexbones').sync()`) to sync once, or call `setup { auto_sync = true }` to resume. Note that tracking reads Rex's internal `com.superlogical.rex` preference keys, which are undocumented and may change in future Rex versions.
 
 ## Configuration
 

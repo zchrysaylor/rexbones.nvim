@@ -1,6 +1,11 @@
 local M = {}
 local domain = 'com.superlogical.rex'
-local group, pending
+local watched_files = {
+  [domain .. '.plist'] = true,
+  ['.GlobalPreferences.plist'] = true,
+}
+local debounce_ms = 100
+local group, pending, watcher, debounce_timer
 local enabled, applying, rerun, rerun_notify = false, false, false, false
 local themes = {}
 
@@ -10,10 +15,23 @@ for name, variants in pairs(require 'rexbones.themes') do
   end
 end
 
+local function close_handle(handle)
+  if handle then
+    pcall(handle.stop, handle)
+    if not handle:is_closing() then
+      pcall(handle.close, handle)
+    end
+  end
+end
+
 local function stop()
   enabled = false
   rerun = false
   rerun_notify = false
+  close_handle(debounce_timer)
+  debounce_timer = nil
+  close_handle(watcher)
+  watcher = nil
   if pending and pending.process then
     pending.process:kill(15)
   end
@@ -115,11 +133,11 @@ local function start_query(notify)
     end)
   end
 
-  read(domain, 'Workspace.appearance', function(appearance)
+  read(domain, 'Workspace.appearance', function(appearance, appearance_code)
     if appearance == 'dark' or appearance == 'light' then
       load(appearance)
-    elseif appearance and appearance ~= '' then
-      -- Auto follows macOS. AppleInterfaceStyle is absent in light mode.
+    elseif (appearance and appearance ~= '') or appearance_code == 1 then
+      -- Auto (or unset default) follows macOS. AppleInterfaceStyle is absent in light mode.
       read('-g', 'AppleInterfaceStyle', function(style, code)
         if code == 0 or code == 1 then
           load(style == 'Dark' and 'dark' or 'light')
@@ -158,6 +176,54 @@ function M.sync()
   return true
 end
 
+local function start_watcher()
+  local home = vim.env.HOME
+  if not home or home == '' then
+    return
+  end
+  local prefs_dir = vim.fs.joinpath(home, 'Library', 'Preferences')
+  local uv = vim.uv or vim.loop
+  if not uv or not uv.new_fs_event then
+    return
+  end
+
+  local handle = uv.new_fs_event()
+  if not handle then
+    return
+  end
+
+  local ok = pcall(handle.start, handle, prefs_dir, {}, function(err, filename)
+    if err or not (filename and watched_files[filename]) then
+      return
+    end
+    if not debounce_timer then
+      debounce_timer = uv.new_timer()
+    end
+    if not debounce_timer then
+      vim.schedule(function()
+        if enabled then
+          trigger(true)
+        end
+      end)
+      return
+    end
+    debounce_timer:stop()
+    debounce_timer:start(debounce_ms, 0, function()
+      vim.schedule(function()
+        if enabled then
+          trigger(true)
+        end
+      end)
+    end)
+  end)
+
+  if ok then
+    watcher = handle
+  else
+    close_handle(handle)
+  end
+end
+
 function M.setup(auto_sync)
   stop()
   if not auto_sync or vim.fn.has 'mac' ~= 1 then
@@ -190,6 +256,7 @@ function M.setup(auto_sync)
     end,
   })
   vim.api.nvim_create_autocmd('VimLeavePre', { group = group, callback = stop })
+  start_watcher()
   vim.schedule(function()
     if enabled then
       trigger(false)
